@@ -1,0 +1,6 @@
+# 사용자 파일: 업데이트가 덮어쓰지 않도록 저장소에 넣지 않는다
+services.toml
+logs/
+
+__pycache__/
+*.pyc

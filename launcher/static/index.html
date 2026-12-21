@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>서비스 런처</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2026; --muted: #646b78; --line: #e2e5ea;
+    --hover: #f0f2f5; --sel: #e8f0fe; --accent: #1a66d9;
+    --ok: #1f8a4c; --ok-bg: #e3f4ea; --off: #6b7280; --off-bg: #eef0f3; --bad: #c4321f; --bad-bg: #fbe7e4;
+    --log-bg: #111418; --log-text: #d7dde5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --panel: #1b1f26; --text: #e6e9ee; --muted: #9aa3b0; --line: #2c323c;
+      --hover: #222731; --sel: #1d2a40; --accent: #6ea4ff;
+      --ok: #4cc27f; --ok-bg: #173324; --off: #9aa3b0; --off-bg: #262b33; --bad: #ff7a66; --bad-bg: #3a1f1b;
+      --log-bg: #0c0e11;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 "Segoe UI", "Malgun Gothic", system-ui, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 24px 32px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0; flex: 1; }
+  .updated { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+  .stat .label { color: var(--muted); font-size: 12px; }
+  .stat .value { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat.ok .value { color: var(--ok); } .stat.bad .value { color: var(--bad); }
+  .banner { display: none; background: var(--bad-bg); color: var(--bad); border-radius: 8px;
+            padding: 10px 14px; margin-bottom: 16px; white-space: pre-wrap; }
+  .banner.show { display: block; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px;
+       padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--hover); }
+  tbody tr.selected { background: var(--sel); }
+  td.name a { color: var(--accent); font-weight: 600; text-decoration: none; }
+  td.name a:hover { text-decoration: underline; }
+  .desc { color: var(--muted); font-size: 12px; }
+  code { font: 12px/1.4 Consolas, "D2Coding", monospace; color: var(--muted); word-break: break-all; }
+  td.port { font-variant-numeric: tabular-nums; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500;
+           padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .badge.running { color: var(--ok); background: var(--ok-bg); }
+  .badge.stopped { color: var(--off); background: var(--off-bg); }
+  .badge.error { color: var(--bad); background: var(--bad-bg); }
+  .reason { color: var(--bad); font-size: 12px; margin-top: 3px; }
+  .reason.soft { color: var(--muted); }
+  td.actions { white-space: nowrap; text-align: right; }
+  td.actions button { padding: 3px 9px; }
+  .empty { padding: 28px; text-align: center; color: var(--muted); }
+  .log-head { display: flex; align-items: center; gap: 8px; margin: 20px 0 8px; }
+  .log-head h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  .log-head .hint { color: var(--muted); font-size: 12px; }
+  pre#log { margin: 0; height: 360px; overflow: auto; background: var(--log-bg); color: var(--log-text);
+            border-radius: 8px; padding: 12px 14px; font: 12px/1.5 Consolas, "D2Coding", monospace;
+            white-space: pre-wrap; word-break: break-all; }
+  @media (max-width: 760px) {
+    .summary { grid-template-columns: repeat(2, 1fr); }
+    th.cmd, td.cmd { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>서비스 런처</h1>
+    <span class="updated" id="updated"></span>
+    <button id="reload" title="services.toml을 다시 읽어 바뀐 서비스만 반영합니다">목록 다시 읽기</button>
+    <button id="restart-all" class="primary" title="중지한 서비스를 제외하고 모두 재시작합니다">전체 재시작</button>
+  </header>
+
+  <section class="summary">
+    <div class="stat ok"><div class="label">실행 중</div><div class="value" id="n-running">–</div></div>
+    <div class="stat"><div class="label">중지</div><div class="value" id="n-stopped">–</div></div>
+    <div class="stat bad"><div class="label">오류</div><div class="value" id="n-error">–</div></div>
+    <div class="stat"><div class="label">다음 빈 포트</div><div class="value" id="next-port">–</div></div>
+  </section>
+
+  <div class="banner" id="banner" role="alert"></div>
+
+  <section class="panel">
+    <table>
+      <thead><tr>
+        <th>이름</th><th class="cmd">실행 명령</th><th>포트</th><th>상태</th><th></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+  <div class="log-head">
+    <h2 id="log-title">로그</h2>
+    <span class="hint">행을 누르면 그 서비스의 최근 로그 200줄을 봅니다</span>
+  </div>
+  <pre id="log"></pre>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LABEL = { running: "실행 중", stopped: "중지", error: "오류" };
+let selected = localStorage.getItem("launcher.selected");
+let busy = false;
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  for (const c of children) node.append(c);
+  return node;
+}
+
+async function post(path) {
+  const res = await fetch(path, { method: "POST" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function showError(text) {
+  $("banner").textContent = text || "";
+  $("banner").classList.toggle("show", Boolean(text));
+}
+
+async function act(button, path) {
+  busy = true;
+  button.disabled = true;
+  try { await post(path); }
+  catch (e) { showError(e.message); }
+  finally { busy = false; button.disabled = false; await refresh(); }
+}
+
+function row(s) {
+  const tr = el("tr");
+  tr.classList.toggle("selected", s.name === selected);
+  tr.onclick = () => { selected = s.name; localStorage.setItem("launcher.selected", s.name); refresh(); };
+
+  const link = el("a", { href: s.url, target: "_blank", rel: "noopener", textContent: s.name });
+  link.onclick = (e) => e.stopPropagation();
+  tr.append(el("td", { className: "name" }, link, el("div", { className: "desc", textContent: s.description })));
+  tr.append(el("td", { className: "cmd" }, el("code", { textContent: s.cmd })));
+  tr.append(el("td", { className: "port", textContent: s.port }));
+
+  const statusCell = el("td", {}, el("span", { className: "badge " + s.status, textContent: LABEL[s.status] }));
+  if (s.reason) {
+    const soft = s.status === "running";
+    statusCell.append(el("div", { className: "reason" + (soft ? " soft" : ""),
+      textContent: soft ? "재시작 대기: " + s.reason : s.reason }));
+  }
+  tr.append(statusCell);
+
+  const actions = el("td", { className: "actions" });
+  const base = "/api/services/" + encodeURIComponent(s.name) + "/";
+  for (const [label, action, enabled] of [
+    ["시작", "start", s.status !== "running"],
+    ["중지", "stop", s.status !== "stopped"],
+    ["재시작", "restart", s.status !== "stopped"],
+  ]) {
+    const b = el("button", { textContent: label, disabled: !enabled });
+    b.onclick = (e) => { e.stopPropagation(); act(b, base + action); };
+    actions.append(b);
+  }
+  tr.append(actions);
+  return tr;
+}
+
+async function refreshLog(names) {
+  if (!selected || !names.includes(selected)) {
+    selected = names[0] || null;
+  }
+  $("log-title").textContent = selected ? "로그 · " + selected : "로그";
+  if (!selected) { $("log").textContent = ""; return; }
+  const res = await fetch("/api/services/" + encodeURIComponent(selected) + "/log?lines=200");
+  const text = res.ok ? await res.text() : "";
+  const pre = $("log");
+  const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
+  if (pre.textContent !== text) {
+    pre.textContent = text || "(로그 없음)";
+    if (atBottom) pre.scrollTop = pre.scrollHeight;
+  }
+}
+
+async function refresh() {
+  if (busy) return;
+  try {
+    const st = await (await fetch("/api/status")).json();
+    $("n-running").textContent = st.summary.running;
+    $("n-stopped").textContent = st.summary.stopped;
+    $("n-error").textContent = st.summary.error;
+    $("next-port").textContent = st.summary.next_free_port ?? "없음";
+    if (st.config_error) showError("services.toml을 읽지 못했습니다. 기존 목록을 유지합니다.\n" + st.config_error);
+    const rows = $("rows");
+    rows.replaceChildren(...st.services.map(row));
+    if (!st.services.length) {
+      rows.append(el("tr", {}, el("td", { colSpan: 5, className: "empty",
+        textContent: "등록된 서비스가 없습니다. services.toml에 [[service]] 항목을 추가하고 '목록 다시 읽기'를 누르세요." })));
+    }
+    await refreshLog(st.services.map((s) => s.name));
+    $("updated").textContent = new Date().toLocaleTimeString("ko-KR") + " 갱신";
+  } catch (e) {
+    $("updated").textContent = "런처에 연결할 수 없습니다";
+  }
+}
+
+$("reload").onclick = async () => {
+  busy = true;
+  $("reload").disabled = true;
+  try {
+    const r = await post("/api/reload");
+    const parts = [];
+    if (r.added.length) parts.push("추가 " + r.added.join(", "));
+    if (r.removed.length) parts.push("삭제 " + r.removed.join(", "));
+    if (r.restarted.length) parts.push("재시작 " + r.restarted.join(", "));
+    showError("");
+    $("updated").textContent = parts.length ? parts.join(" · ") : "변경 없음";
+  } catch (e) { showError("services.toml을 읽지 못했습니다. 기존 목록을 유지합니다.\n" + e.message); }
+  finally { busy = false; $("reload").disabled = false; setTimeout(refresh, 300); }
+};
+
+$("restart-all").onclick = () => {
+  if (confirm("중지한 서비스를 제외하고 모두 재시작할까요?")) act($("restart-all"), "/api/restart-all");
+};
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
