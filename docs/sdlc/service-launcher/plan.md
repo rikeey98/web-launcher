@@ -108,9 +108,9 @@ Status: approved (2026-12-21, @yonghyun) — 저장소: github.com/rikeey98/web-
 - [x] 로그 5 MB 초과 시 `.log.1` 생성, 그 이상 쌓이지 않음: `test_logfile` (R12)
 - [x] 포털 화면에 이름·설명·포트·상태가 보이고, 버튼과 로그 전환이 동작함: 브라우저로 직접 확인하고 스크린샷 (R17–R19, 완료 기준 4, 5)
 - [ ] install 후 로그오프/로그온 → 자동 시작 서비스가 전부 running: 수동 (R22, 완료 기준 1)
-- [ ] `Get-ScheduledTask LocalServiceLauncher`에서 실행 시간 제한 무제한, 재시작 3회 확인
-- [ ] GitHub ZIP을 새 폴더에 받아 README 절차만으로 설치·실행됨 (이 PC)
-- [ ] `services.toml`을 고친 뒤 `update.ps1`(또는 ZIP 덮어쓰기)을 해도 목록과 로그가 유지됨
+- [x] `Get-ScheduledTask LocalServiceLauncher`에서 실행 시간 제한 무제한, 재시작 3회 확인
+- [x] GitHub ZIP을 새 폴더에 받아 README 절차만으로 설치·실행됨 (이 PC, 관리자 권한 없이 등록됨. 확인 후 uninstall)
+- [x] `services.toml`을 고친 뒤 `update.ps1`(또는 ZIP 덮어쓰기)을 해도 목록과 로그가 유지됨
 
 ## 변경 기록
 
@@ -128,3 +128,4 @@ Status: approved (2026-12-21, @yonghyun) — 저장소: github.com/rikeey98/web-
   - **포털 Host 헤더 검사 (spec C5 보강)**: Origin 검사에 더해 Host 헤더도 검사한다. DNS 리바인딩으로 외부 페이지가 API를 읽는 것을 막는다.
   - **포털 소켓 배타 바인딩**: `ThreadingHTTPServer`의 기본 `SO_REUSEADDR`를 끄고 `SO_EXCLUSIVEADDRUSE`를 쓴다. Windows에서는 기본값이면 런처 두 개가 같은 포트에 붙어 R21이 깨진다.
   - **`.ps1` 파일은 UTF-8 BOM**: Windows PowerShell 5.1이 한글을 깨뜨리지 않게 하려는 것이다.
+  - **install/update에서 이전 런처 종료 대기**: `Stop-ScheduledTask`는 프로세스가 끝나기 전에 돌아온다. 그래서 새 런처가 9000을 못 잡고 R21에 따라 종료하는 일이 ZIP 설치 점검에서 재현됐다. 두 스크립트 모두 9000 포트가 풀릴 때까지 최대 20초 기다린 뒤 시작하고, update는 포털 응답까지 확인한다.

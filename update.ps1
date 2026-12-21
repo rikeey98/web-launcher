@@ -11,6 +11,11 @@ if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) 
 }
 
 Stop-ScheduledTask -TaskName $TaskName
+# Stop-ScheduledTask는 프로세스가 끝나기 전에 돌아옵니다. 9000 포트가 풀릴 때까지 기다립니다.
+$deadline = (Get-Date).AddSeconds(20)
+while ((Get-NetTCPConnection -LocalPort 9000 -State Listen -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 300
+}
 if (Test-Path (Join-Path $Root '.git')) {
     git -C $Root pull --ff-only
     if ($LASTEXITCODE -ne 0) { Write-Warning "git pull 실패. 기존 버전으로 다시 시작합니다." }
@@ -19,4 +24,13 @@ if (Test-Path (Join-Path $Root '.git')) {
 }
 Get-ChildItem -Path $Root -Recurse -File | Unblock-File
 Start-ScheduledTask -TaskName $TaskName
-Write-Host "런처를 다시 시작했습니다: http://127.0.0.1:9000/"
+$deadline = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt $deadline) {
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:9000/api/status' -TimeoutSec 2 | Out-Null
+        Write-Host "런처를 다시 시작했습니다: http://127.0.0.1:9000/"
+        exit 0
+    } catch { Start-Sleep -Milliseconds 500 }
+}
+Write-Warning "포털이 15초 안에 응답하지 않았습니다. $Root\logs\_launcher.log 를 확인하세요."
+exit 1

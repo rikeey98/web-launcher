@@ -53,6 +53,11 @@ $settings = New-ScheduledTaskSettingsSet `
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 
 Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+# 다시 설치하는 경우: 이전 런처가 9000 포트를 놓을 때까지 기다립니다.
+$deadline = (Get-Date).AddSeconds(20)
+while ((Get-NetTCPConnection -LocalPort 9000 -State Listen -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 300
+}
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
     -Principal $principal -Description "로컬 서비스 런처 ($Root)" -Force | Out-Null
 Write-Host "작업 스케줄러 등록: $TaskName (로그온 시 실행, 실행 시간 제한 없음)"
