@@ -129,3 +129,4 @@ Status: approved (2026-12-21, @yonghyun) — 저장소: github.com/rikeey98/web-
   - **포털 소켓 배타 바인딩**: `ThreadingHTTPServer`의 기본 `SO_REUSEADDR`를 끄고 `SO_EXCLUSIVEADDRUSE`를 쓴다. Windows에서는 기본값이면 런처 두 개가 같은 포트에 붙어 R21이 깨진다.
   - **`.ps1` 파일은 UTF-8 BOM**: Windows PowerShell 5.1이 한글을 깨뜨리지 않게 하려는 것이다.
   - **install/update에서 이전 런처 종료 대기**: `Stop-ScheduledTask`는 프로세스가 끝나기 전에 돌아온다. 그래서 새 런처가 9000을 못 잡고 R21에 따라 종료하는 일이 ZIP 설치 점검에서 재현됐다. 두 스크립트 모두 9000 포트가 풀릴 때까지 최대 20초 기다린 뒤 시작하고, update는 포털 응답까지 확인한다.
+- 2026-12-21 (사내 PC 설치 후): **재시작 시 "포트 사용 중" 오류 (spec R4 보강)**. 중지가 `cmd.exe`만 기다리고, 포트를 잡은 손자 프로세스(npm 아래 node 등)가 끝나기를 기다리지 않았다. 또 시작할 때 포트 검사를 한 번만 해서 바로 오류로 만들었다. 이 PC에서는 재현되지 않았다. 수정 내용: 중지는 Job의 활성 프로세스 수가 0이 될 때까지 기다린다(`Job.active_processes`). 시작할 때 포트가 차 있으면 최대 10초(`port_grace`) 동안 다시 검사한다.

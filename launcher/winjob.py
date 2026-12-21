@@ -42,6 +42,24 @@ class _ExtendedLimit(ctypes.Structure):
     ]
 
 
+class _BasicAccounting(ctypes.Structure):
+    _fields_ = [
+        ("TotalUserTime", ctypes.c_int64),
+        ("TotalKernelTime", ctypes.c_int64),
+        ("ThisPeriodTotalUserTime", ctypes.c_int64),
+        ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+        ("TotalPageFaultCount", wintypes.DWORD),
+        ("TotalProcesses", wintypes.DWORD),
+        ("ActiveProcesses", wintypes.DWORD),
+        ("TotalTerminatedProcesses", wintypes.DWORD),
+    ]
+
+
+_JobObjectBasicAccountingInformation = 1
+
+_kernel32.QueryInformationJobObject.argtypes = [
+    wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD, wintypes.LPDWORD]
+_kernel32.QueryInformationJobObject.restype = wintypes.BOOL
 _kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
 _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
 _kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
@@ -83,6 +101,14 @@ class Job:
     def terminate(self, exit_code: int = 1) -> None:
         if self._handle:
             _check(_kernel32.TerminateJobObject(self._handle, exit_code))
+
+    def active_processes(self) -> int:
+        if not self._handle:
+            return 0
+        info = _BasicAccounting()
+        _check(_kernel32.QueryInformationJobObject(
+            self._handle, _JobObjectBasicAccountingInformation, ctypes.byref(info), ctypes.sizeof(info), None))
+        return info.ActiveProcesses
 
     def close(self) -> None:
         if self._handle:

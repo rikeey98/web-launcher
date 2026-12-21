@@ -32,7 +32,7 @@ class ServiceTest(unittest.TestCase):
         port = port or free_port()
         spec = ServiceSpec(name=f"svc{len(self.services)}", cwd=str(FIXTURES), cmd=cmd, port=port,
                            env=(("PYTHON", PY),))
-        kw = {"min_uptime": 2, "max_failures": 3, "backoff": (0.1, 0.2), **kw}
+        kw = {"min_uptime": 2, "max_failures": 3, "backoff": (0.1, 0.2), "port_grace": 0.5, **kw}
         svc = Service(spec, self.tmp, **kw)
         self.services.append(svc)
         return svc
@@ -99,6 +99,25 @@ class ServiceTest(unittest.TestCase):
         self.assertIsNone(svc.snapshot()["pid"])
         import time; time.sleep(0.5)
         self.assertEqual(svc.state, "stopped")
+
+    def test_stop_returns_after_whole_tree_is_gone(self):
+        pidfile = self.tmp / "gc.pid"
+        svc = self.make(py_cmd("spawner.py", str(pidfile)))
+        svc.start()
+        grandchild = int(wait_for(lambda: pidfile.exists() and pidfile.read_text()))
+        svc.stop()
+        self.assertFalse(pid_alive(grandchild))  # no wait_for: a restart right now must find the port free
+
+    def test_start_waits_for_port_to_be_released(self):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        svc = self.make(py_cmd("http_service.py"), port=port, port_grace=5)
+        svc.start()
+        import threading; threading.Timer(1, s.close).start()
+        wait_for(lambda: http_ok(port))
+        self.assertEqual(svc.snapshot()["status"], "running")
 
     def test_busy_port_is_error_without_launch(self):
         with socket.socket() as s:

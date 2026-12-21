@@ -26,9 +26,11 @@ class JobTest(unittest.TestCase):
         job = Job()
         proc, grandchild = self._start_tree(job)
         self.assertTrue(pid_alive(grandchild))
+        self.assertGreaterEqual(job.active_processes(), 3)  # cmd.exe (+conhost), spawner, sleeper
         job.terminate()
         proc.wait(5)
-        wait_for(lambda: not pid_alive(grandchild), 5)
+        wait_for(lambda: job.active_processes() == 0, 5)
+        self.assertFalse(pid_alive(grandchild))
         job.close()
 
     def test_close_kills_whole_tree(self):

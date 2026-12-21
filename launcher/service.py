@@ -43,12 +43,14 @@ class Service:
         max_failures: int = 5,
         backoff: tuple[float, float] = (1.0, 30.0),
         port_check: Callable[[ServiceSpec], str | None] = default_port_check,
+        port_grace: float = 10.0,
     ) -> None:
         self.spec = spec
         self.min_uptime = min_uptime
         self.max_failures = max_failures
         self.backoff = backoff
         self.port_check = port_check
+        self.port_grace = port_grace  # how long a start waits for a busy port before calling it an error
         self.writer = RotatingWriter(Path(log_dir) / f"{spec.name}.log")
 
         self._lock = threading.RLock()
@@ -94,12 +96,15 @@ class Service:
             self._proc = self._job = None
         if job:
             self._event("중지")
-            _kill(job)
+            # Wait for the whole tree, not just cmd.exe: the grandchild holding the port
+            # (node under npm, for example) can outlive it, and a restart would find the port busy.
+            if not _kill(job):
+                log.warning("%s: 종료 대기 시간 초과", self.spec.name)
         if proc:
             try:
-                proc.wait(10)
+                proc.wait(1)
             except subprocess.TimeoutExpired:
-                log.warning("%s: 종료 대기 시간 초과 (pid %s)", self.spec.name, proc.pid)
+                pass
 
     def restart(self) -> None:
         self.stop()
@@ -140,6 +145,8 @@ class Service:
     def _monitor(self, gen: int, wake: threading.Event) -> None:
         first = True
         while True:
+            if first and not self._await_port(gen, wake):
+                return
             with self._lock:
                 if gen != self._gen:
                     return
@@ -160,9 +167,12 @@ class Service:
             with self._lock:
                 if gen != self._gen:
                     return  # stop() already cleaned up
-                if self._job:
-                    _kill(self._job)
-                self._proc = self._job = None
+                job, self._proc, self._job = self._job, None, None
+            if job:
+                _kill(job)  # outside the lock: the portal keeps answering while the tree dies
+            with self._lock:
+                if gen != self._gen:
+                    return
                 self._failures = self._failures + 1 if uptime < self.min_uptime else 0
                 why = problem or (f"종료 코드 {rc}" if rc is not None else "실행 실패")
                 if self._failures >= self.max_failures:
@@ -174,6 +184,14 @@ class Service:
                 self._reason = why
             self._event(f"종료됨 ({why}), {delay:g}초 뒤 재시작")
             wake.wait(delay)
+
+    def _await_port(self, gen: int, wake: threading.Event) -> bool:
+        """Give a just-stopped process a moment to let go of the port. False if stopped meanwhile."""
+        deadline = time.monotonic() + self.port_grace
+        while self.port_check(self.spec) and time.monotonic() < deadline:
+            if wake.wait(0.25):
+                return False
+        return gen == self._gen
 
     def _launch(self) -> subprocess.Popen | None:
         """Start the process inside a new Job. Called with the lock held."""
@@ -244,9 +262,17 @@ class Service:
         log.info("%s: %s", self.spec.name, text)
 
 
-def _kill(job: Job) -> None:
+def _kill(job: Job, timeout: float = 10.0) -> bool:
+    """Terminate every process in the job and wait until they are gone. True if they all exited."""
     try:
         job.terminate()
+        deadline = time.monotonic() + timeout
+        while job.active_processes():
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.05)
+        return True
     except OSError:
-        pass
-    job.close()
+        return False
+    finally:
+        job.close()
